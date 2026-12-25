@@ -97,8 +97,8 @@ public sealed class AdoNetOperationsService : IConcurrencySafeSchedulePublisher,
                 await resCmd.ExecuteNonQueryAsync(cancellationToken);
             }
 
-            // 4. Mark scheduled jobs & create queued JobExecution records
-            const string markJobSql = "UPDATE dbo.Jobs SET Status = @Status, UpdatedAtUtc = SYSUTCDATETIME() WHERE Id = @JobId;";
+            // 4. Mark scheduled jobs (only if Pending or Failed) & create queued JobExecution records
+            const string markJobSql = "UPDATE dbo.Jobs SET Status = @Status, UpdatedAtUtc = SYSUTCDATETIME() WHERE Id = @JobId AND Status IN (0, 4);";
             const string insertExecSql = @"
                 INSERT INTO dbo.JobExecutions (Id, JobId, ScheduleId, ResourceId, Status, AttemptCount, LastFailureClassification, CreatedAtUtc)
                 VALUES (@Id, @JobId, @ScheduleId, @ResourceId, @Status, 0, 0, SYSUTCDATETIME());";
@@ -109,7 +109,9 @@ public sealed class AdoNetOperationsService : IConcurrencySafeSchedulePublisher,
                 {
                     jobCmd.Parameters.Add("@Status", SqlDbType.Int).Value = (int)JobStatus.Scheduled;
                     jobCmd.Parameters.Add("@JobId", SqlDbType.UniqueIdentifier).Value = item.JobId;
-                    await jobCmd.ExecuteNonQueryAsync(cancellationToken);
+                    var jobRows = await jobCmd.ExecuteNonQueryAsync(cancellationToken);
+                    if (jobRows == 0)
+                        throw new ConcurrencyConflictException($"Job '{item.JobId}' is no longer eligible for scheduling (already scheduled, running, or completed).");
                 }
 
                 await using (var execCmd = new SqlCommand(insertExecSql, conn, tx))

@@ -41,3 +41,16 @@
 - Executed `npm install` (234 packages), `npm test` (3/3 tests passed), and `npm run build` (production bundle `dist/` built cleanly).
 - Completed architecture, database, algorithm, security, API, OOP, and deployment documentation.
 
+### Phase 2 — Verification, Defect Fixes & Hardening (2026-12-25)
+- **Defects Discovered & Fixed**:
+  1. `engine/src/scheduler.cpp`: Fixed non-RR algorithms with resources passing `INT64_MAX` to `push_ready` (could select unarrived jobs prematurely); fixed Round Robin resource availability window checks (`available_from`/`available_until`).
+  2. `engine/src/dependency_graph.cpp`: Populated `adj_` in `add_dependency()` so `dependents_of()` returns accurate dependents.
+  3. `backend/src/IntelliSched.Api/Program.cs`: Removed hardcoded JWT fallback signing key; API now fails fast if `Jwt:Key` (< 32 chars) is missing.
+  4. `backend/src/IntelliSched.Application/Services/ScheduleExecutionAuthAuditServices.cs`: Normalized `TimeQuantum` >= 1 for non-RR algorithms to satisfy SQL `CHECK (TimeQuantum > 0)`.
+  5. `backend/src/IntelliSched.Infrastructure/Persistence/AdoNetOperationsService.cs`: Added `AND Status IN (0, 4)` guard in `PublishWithReservationsAsync` to prevent concurrent double-scheduling of jobs.
+  6. `frontend/src/api/client.js` & `frontend/src/App.jsx`: Added 15s `AbortController` timeout, automatic `401` session expiration handling, inline Schedule Items preview table, and Fail/Cancel execution controls.
+  7. `.github/workflows/ci.yml`: Added benchmark execution, `IntelliSched.IntegrationTests`, and npm caching.
+- **Verification Level**:
+  - Frontend: **UNIT TESTED & BUILT** (`npm test` 5/5 passed, `npm run build` succeeded).
+  - C++20 Engine, .NET 8 Backend, SQL Server: **IMPLEMENTED & STATICALLY AUDITED** (local compilation/execution blocked by missing CMake/C++, .NET 8 SDK, SQL Server, Docker).
+

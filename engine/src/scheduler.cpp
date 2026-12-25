@@ -210,8 +210,11 @@ ScheduleResponse Scheduler::execute(const ScheduleRequest& request) const {
             for (std::size_t i = 0; i < n; ++i) {
                 bool any_match = false;
                 for (const auto& res : request.resources) {
-                    if (has_all_capabilities(res, request.jobs[i].required_capabilities)) {
+                    if (has_all_capabilities(res, request.jobs[i].required_capabilities) &&
+                        (res.available_until == 0 ||
+                         std::max(request.jobs[i].arrival_time, res.available_from) + request.jobs[i].burst_duration <= res.available_until)) {
                         assigned_res[i] = res.id;
+                        runtime[i].earliest_ready = std::max(runtime[i].earliest_ready, res.available_from);
                         any_match = true;
                         break;
                     }
@@ -219,7 +222,7 @@ ScheduleResponse Scheduler::execute(const ScheduleRequest& request) const {
                 if (!any_match) {
                     throw ValidationException(
                         "NO_COMPATIBLE_RESOURCE",
-                        "No compatible resource for job '" + request.jobs[i].id + "'"
+                        "No compatible available resource for job '" + request.jobs[i].id + "'"
                     );
                 }
             }
@@ -357,7 +360,7 @@ ScheduleResponse Scheduler::execute(const ScheduleRequest& request) const {
             if (request.resources.empty()) {
                 current_time = end_time;
             } else {
-                // In multi-resource mode, global clock advances to earliest next work or current completion
+                // Advance global clock to start_time; never expose unarrived jobs prematurely
                 current_time = std::max(current_time, start_time);
             }
 
@@ -370,7 +373,7 @@ ScheduleResponse Scheduler::execute(const ScheduleRequest& request) const {
                 runtime[dep_idx].unmet_deps--;
                 runtime[dep_idx].earliest_ready = std::max(runtime[dep_idx].earliest_ready, end_time);
             }
-            push_ready(request.resources.empty() ? current_time : std::numeric_limits<std::int64_t>::max());
+            push_ready(current_time);
 
             ScheduledItem item;
             item.job_id = job.id;

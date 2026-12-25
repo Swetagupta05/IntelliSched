@@ -16,6 +16,7 @@ void DependencyGraph::add_node(const std::string& id) {
 
 void DependencyGraph::add_dependency(const std::string& job_id, const std::string& prerequisite_id) {
     raw_dependencies_.emplace_back(job_id, prerequisite_id);
+    adj_[prerequisite_id].push_back(job_id);
 }
 
 const std::vector<std::string>& DependencyGraph::dependents_of(const std::string& id) const {

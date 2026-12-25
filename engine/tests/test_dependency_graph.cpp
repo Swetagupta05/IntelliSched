@@ -14,6 +14,7 @@ TEST(DependencyGraphTest, TopologicalSortValidDag) {
     const auto res = g.validate_and_sort();
     EXPECT_TRUE(res.valid);
     EXPECT_EQ(res.topological_order, (std::vector<std::string>{"A", "B", "C"}));
+    EXPECT_EQ(g.dependents_of("A"), (std::vector<std::string>{"B"}));
 }
 
 TEST(DependencyGraphTest, DetectsCycle) {

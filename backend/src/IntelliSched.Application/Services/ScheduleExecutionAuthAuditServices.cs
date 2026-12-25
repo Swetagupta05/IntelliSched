@@ -51,11 +51,12 @@ public sealed class ScheduleService
         if (targetJobs.Count == 0)
             throw new DomainValidationException("NO_ELIGIBLE_JOBS", "No eligible Pending jobs found for scheduling.");
 
+        var effectiveQuantum = req.Algorithm == SchedulingAlgorithm.RoundRobin ? req.TimeQuantum : Math.Max(1, req.TimeQuantum);
         var availableResources = await _resources.GetAvailableAsync(ct);
         var strategy = new CppEngineSchedulingStrategy(req.Algorithm, _engineClient);
-        var engineResult = await strategy.GenerateAsync(targetJobs, availableResources, req.TimeQuantum, ct);
+        var engineResult = await strategy.GenerateAsync(targetJobs, availableResources, effectiveQuantum, ct);
 
-        var schedule = new Schedule(req.Name, req.Algorithm, req.TimeQuantum, userId);
+        var schedule = new Schedule(req.Name, req.Algorithm, effectiveQuantum, userId);
         var items = engineResult.Schedule.Select(item => new ScheduleItem(
             schedule.Id,
             Guid.Parse(item.JobId),

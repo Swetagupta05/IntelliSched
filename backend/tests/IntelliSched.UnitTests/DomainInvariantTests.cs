@@ -76,4 +76,21 @@ public sealed class DomainInvariantTests
         var valid = validator.Validate(new GenerateScheduleRequest("Test", SchedulingAlgorithm.RoundRobin, 4, null));
         Assert.True(valid.IsValid);
     }
+
+    [Fact]
+    public void Schedule_CannotPublishWithoutValidationOrItems()
+    {
+        var schedule = new Schedule("DraftRun", SchedulingAlgorithm.Fcfs, 4, Guid.NewGuid());
+        Assert.Throws<InvalidStateTransitionException>(() => schedule.Publish(Guid.NewGuid()));
+    }
+
+    [Fact]
+    public void Job_CannotBeModifiedWhenRunning()
+    {
+        var job = new Job("ETL", null, 0, 10, 1, 20, false, 3, Guid.NewGuid());
+        job.MarkScheduled();
+        job.MarkRunning();
+        Assert.Throws<InvalidStateTransitionException>(() =>
+            job.UpdateDetails("ETL-2", null, 0, 15, 1, 25, false, 3));
+    }
 }

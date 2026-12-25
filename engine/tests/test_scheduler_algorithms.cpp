@@ -106,3 +106,25 @@ TEST(SchedulerTest, RejectsInvalidInputsAndCycles) {
     req.jobs[1].dependencies = {"J1"};
     EXPECT_THROW((void)s.execute(req), ValidationException);
 }
+
+TEST(SchedulerTest, SjfWithResourcesDoesNotSelectUnarrivedShortJobPrematurely) {
+    Scheduler s;
+    ScheduleRequest req;
+    req.algorithm = Algorithm::SJF;
+    req.jobs = {
+        make_job("J1_LongArrivedAt0", 0, 10),
+        make_job("J2_ShortArrivedAt5", 5, 2)
+    };
+    Resource r;
+    r.id = "res-1";
+    r.name = "Node 1";
+    r.available_from = 0;
+    req.resources = {r};
+
+    const auto res = s.execute(req);
+    ASSERT_EQ(res.schedule.size(), 2u);
+    EXPECT_EQ(res.schedule[0].job_id, "J1_LongArrivedAt0");
+    EXPECT_EQ(res.schedule[0].start_time, 0);
+    EXPECT_EQ(res.schedule[1].job_id, "J2_ShortArrivedAt5");
+    EXPECT_EQ(res.schedule[1].start_time, 10);
+}

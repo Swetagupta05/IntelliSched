@@ -85,6 +85,16 @@ export default function App() {
   }, [token, activeTab, jobSearch]);
 
   useEffect(() => {
+    const onUnauthorized = () => {
+      setToken(null);
+      setUsername('');
+      setError('Session expired or unauthorized. Please sign in again.');
+    };
+    window.addEventListener('intellisched:unauthorized', onUnauthorized);
+    return () => window.removeEventListener('intellisched:unauthorized', onUnauthorized);
+  }, []);
+
+  useEffect(() => {
     loadData();
   }, [loadData]);
 
@@ -535,25 +545,55 @@ export default function App() {
             {schedules.length === 0 ? (
               <p className="text-sm text-slate-400">No schedules generated yet.</p>
             ) : (
-              <div className="space-y-3">
+              <div className="space-y-4">
                 {schedules.map((s) => (
-                  <div key={s.id} className="rounded-xl border border-slate-800 bg-slate-900 p-4 flex flex-wrap items-center justify-between gap-4">
-                    <div>
-                      <h3 className="font-semibold">{s.name}</h3>
-                      <p className="text-xs text-slate-400">
-                        Makespan: {s.makespan} | Avg Wait: {s.averageWaitingTime.toFixed(2)} | Avg Turnaround: {s.averageTurnaroundTime.toFixed(2)} | Misses: {s.deadlineMisses}
-                      </p>
+                  <div key={s.id} className="rounded-xl border border-slate-800 bg-slate-900 p-4 space-y-3">
+                    <div className="flex flex-wrap items-center justify-between gap-4">
+                      <div>
+                        <h3 className="font-semibold">{s.name}</h3>
+                        <p className="text-xs text-slate-400">
+                          Makespan: {s.makespan} | Avg Wait: {s.averageWaitingTime.toFixed(2)} | Avg Turnaround: {s.averageTurnaroundTime.toFixed(2)} | Misses: {s.deadlineMisses}
+                        </p>
+                      </div>
+                      {s.status === 1 && (
+                        <button
+                          type="button"
+                          onClick={() => api.publishSchedule(s.id).then(loadData).catch((e) => setError(e.message))}
+                          className="rounded-lg bg-emerald-600 hover:bg-emerald-500 px-3 py-1.5 text-xs font-semibold"
+                        >
+                          Publish Schedule
+                        </button>
+                      )}
+                      {s.status === 2 && <span className="text-xs text-emerald-400 font-semibold">Published</span>}
                     </div>
-                    {s.status === 1 && (
-                      <button
-                        type="button"
-                        onClick={() => api.publishSchedule(s.id).then(loadData).catch((e) => setError(e.message))}
-                        className="rounded-lg bg-emerald-600 hover:bg-emerald-500 px-3 py-1.5 text-xs font-semibold"
-                      >
-                        Publish Schedule
-                      </button>
+                    {s.items?.length > 0 && (
+                      <div className="overflow-x-auto rounded border border-slate-800">
+                        <table className="w-full text-left text-xs">
+                          <thead className="bg-slate-950 text-slate-400">
+                            <tr>
+                              <th className="p-2">Job</th>
+                              <th className="p-2">Resource</th>
+                              <th className="p-2">Start</th>
+                              <th className="p-2">End</th>
+                              <th className="p-2">Wait</th>
+                              <th className="p-2">Deadline</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-slate-800">
+                            {s.items.map((item) => (
+                              <tr key={item.id}>
+                                <td className="p-2 font-mono">{item.jobId.slice(0, 8)}</td>
+                                <td className="p-2 font-mono">{item.resourceId ? item.resourceId.slice(0, 8) : 'default'}</td>
+                                <td className="p-2">{item.startTime}</td>
+                                <td className="p-2">{item.endTime}</td>
+                                <td className="p-2">{item.waitingTime}</td>
+                                <td className="p-2">{item.deadlineMissed ? 'Missed' : 'OK'}</td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
                     )}
-                    {s.status === 2 && <span className="text-xs text-emerald-400 font-semibold">Published</span>}
                   </div>
                 ))}
               </div>
@@ -578,13 +618,19 @@ export default function App() {
                     </div>
                     <div className="flex gap-2">
                       {ex.status === 0 && (
-                        <button type="button" onClick={() => api.startExecution(ex.id).then(loadData)} className="px-3 py-1 text-xs rounded bg-indigo-600">Start</button>
+                        <button type="button" onClick={() => api.startExecution(ex.id).then(loadData).catch((e) => setError(e.message))} className="px-3 py-1 text-xs rounded bg-indigo-600">Start</button>
                       )}
                       {ex.status === 1 && (
-                        <button type="button" onClick={() => api.completeExecution(ex.id).then(loadData)} className="px-3 py-1 text-xs rounded bg-emerald-600">Complete</button>
+                        <>
+                          <button type="button" onClick={() => api.completeExecution(ex.id).then(loadData).catch((e) => setError(e.message))} className="px-3 py-1 text-xs rounded bg-emerald-600">Complete</button>
+                          <button type="button" onClick={() => api.failExecution(ex.id, { classification: 1, errorMessage: 'Operator reported transient failure' }).then(loadData).catch((e) => setError(e.message))} className="px-3 py-1 text-xs rounded bg-rose-600">Fail</button>
+                        </>
                       )}
                       {ex.status === 3 && (
-                        <button type="button" onClick={() => api.retryExecution(ex.id).then(loadData)} className="px-3 py-1 text-xs rounded bg-amber-600">Retry</button>
+                        <button type="button" onClick={() => api.retryExecution(ex.id).then(loadData).catch((e) => setError(e.message))} className="px-3 py-1 text-xs rounded bg-amber-600">Retry</button>
+                      )}
+                      {(ex.status === 0 || ex.status === 1) && (
+                        <button type="button" onClick={() => api.cancelExecution(ex.id).then(loadData).catch((e) => setError(e.message))} className="px-3 py-1 text-xs rounded bg-slate-700">Cancel</button>
                       )}
                     </div>
                   </div>
