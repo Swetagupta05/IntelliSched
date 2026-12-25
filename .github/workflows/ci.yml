@@ -65,16 +65,16 @@ jobs:
       - name: Initialize & Verify SQL Server Schema
         run: |
           set -e
-          SQLCMD="docker run --rm -i --network host --entrypoint /opt/mssql-tools18/bin/sqlcmd mcr.microsoft.com/mssql/server:2022-latest -S localhost,1433 -U sa -P CI_Strong!Passw0rd_123 -C -b"
+          curl -sSL https://github.com/microsoft/go-sqlcmd/releases/download/v1.8.2/sqlcmd-linux-amd64.tar.bz2 | sudo tar -xj -C /usr/local/bin sqlcmd
           for i in {1..30}; do
-            if $SQLCMD -Q "SELECT 1" >/dev/null 2>&1; then break; fi
+            if sqlcmd -S 127.0.0.1,1433 -U sa -P "CI_Strong!Passw0rd_123" -C -b -Q "SELECT 1" >/dev/null 2>&1; then break; fi
             sleep 2
           done
-          $SQLCMD -Q "CREATE DATABASE IntelliSchedDb;"
-          $SQLCMD -d IntelliSchedDb < database/migrations/001_InitialSchema.sql
-          $SQLCMD -d IntelliSchedDb < database/scripts/002_AnalyticsViewsAndProcs.sql
-          $SQLCMD -d IntelliSchedDb < database/scripts/003_SeedData.sql
-          $SQLCMD -d IntelliSchedDb -Q "SELECT COUNT(*) AS TableCount FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_TYPE = 'BASE TABLE';"
+          sqlcmd -S 127.0.0.1,1433 -U sa -P "CI_Strong!Passw0rd_123" -C -b -Q "CREATE DATABASE IntelliSchedDb;"
+          sqlcmd -S 127.0.0.1,1433 -U sa -P "CI_Strong!Passw0rd_123" -d IntelliSchedDb -C -b -i database/migrations/001_InitialSchema.sql
+          sqlcmd -S 127.0.0.1,1433 -U sa -P "CI_Strong!Passw0rd_123" -d IntelliSchedDb -C -b -i database/scripts/002_AnalyticsViewsAndProcs.sql
+          sqlcmd -S 127.0.0.1,1433 -U sa -P "CI_Strong!Passw0rd_123" -d IntelliSchedDb -C -b -i database/scripts/003_SeedData.sql
+          sqlcmd -S 127.0.0.1,1433 -U sa -P "CI_Strong!Passw0rd_123" -d IntelliSchedDb -C -b -Q "SELECT COUNT(*) AS TableCount FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_TYPE = 'BASE TABLE';"
       - name: Restore Dependencies
         run: dotnet restore backend/IntelliSched.sln
       - name: Build Solution
