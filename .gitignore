@@ -1,0 +1,39 @@
+# Build artifacts
+bin/
+obj/
+build/
+cmake-build-*/
+out/
+dist/
+coverage/
+
+# Dependencies
+node_modules/
+.pnp/
+.pnp.js
+
+# Environment and secrets
+.env
+.env.local
+.env.*.local
+appsettings.Development.json
+appsettings.Local.json
+*.pfx
+*.key
+
+# IDE and OS
+.vs/
+.vscode/
+.idea/
+*.suo
+*.user
+*.userosscache
+*.sln.docstates
+.DS_Store
+Thumbs.db
+
+# Logs and test results
+*.log
+TestResults/
+*.trx
+*.coverage

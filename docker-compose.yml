@@ -1,0 +1,51 @@
+services:
+  sqlserver:
+    image: mcr.microsoft.com/mssql/server:2022-latest
+    container_name: intellisched-sqlserver
+    environment:
+      ACCEPT_EULA: "Y"
+      MSSQL_SA_PASSWORD: "${SQLSERVER_SA_PASSWORD:-YourStrong!Passw0rd_ChangeMe}"
+      MSSQL_PID: "Developer"
+    ports:
+      - "1433:1433"
+    volumes:
+      - sqlserver_data:/var/opt/mssql
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -P \"$${MSSQL_SA_PASSWORD}\" -C -Q 'SELECT 1' || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  api:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    container_name: intellisched-api
+    depends_on:
+      sqlserver:
+        condition: service_healthy
+    environment:
+      ASPNETCORE_ENVIRONMENT: "Development"
+      ASPNETCORE_URLS: "http://+:5000"
+      ConnectionStrings__DefaultConnection: "Server=sqlserver,1433;Database=IntelliSchedDb;User Id=sa;Password=${SQLSERVER_SA_PASSWORD:-YourStrong!Passw0rd_ChangeMe};TrustServerCertificate=True;MultipleActiveResultSets=true"
+      Jwt__Key: "${Jwt__Key:-DEV_ONLY_REPLACE_WITH_32_PLUS_CHAR_SECRET_KEY_IN_PROD}"
+      Jwt__Issuer: "IntelliSched.Api"
+      Jwt__Audience: "IntelliSched.Client"
+      SchedulingEngine__ExecutablePath: "/app/engine/intellisched_engine"
+    ports:
+      - "5000:5000"
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: intellisched-frontend
+    depends_on:
+      - api
+    environment:
+      VITE_API_BASE_URL: "http://localhost:5000/api/v1"
+    ports:
+      - "5173:80"
+
+volumes:
+  sqlserver_data:

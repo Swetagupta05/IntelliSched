@@ -1,0 +1,55 @@
+name: IntelliSched CI
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+
+jobs:
+  cpp-engine:
+    name: C++20 Scheduling Engine
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configure CMake
+        run: cmake -S engine -B engine/build -DCMAKE_BUILD_TYPE=Release
+      - name: Build Engine & Tests
+        run: cmake --build engine/build -j
+      - name: Run GoogleTest Suite
+        run: ctest --test-dir engine/build --output-on-failure
+
+  dotnet-backend:
+    name: ASP.NET Core Backend
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Setup .NET 8
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+      - name: Restore Dependencies
+        run: dotnet restore backend/IntelliSched.sln
+      - name: Build Solution
+        run: dotnet build backend/IntelliSched.sln --no-restore -c Release
+      - name: Run Unit Tests
+        run: dotnet test backend/tests/IntelliSched.UnitTests/IntelliSched.UnitTests.csproj --no-build -c Release
+
+  react-frontend:
+    name: React Frontend
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Install Dependencies
+        working-directory: frontend
+        run: npm ci
+      - name: Run Tests
+        working-directory: frontend
+        run: npm test
+      - name: Build Production Bundle
+        working-directory: frontend
+        run: npm run build
