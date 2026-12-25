@@ -41,8 +41,8 @@ CREATE TABLE dbo.Jobs (
 CREATE INDEX IX_Jobs_Status_ArrivalTime ON dbo.Jobs(Status, ArrivalTime) WHERE IsArchived = 0;
 
 CREATE TABLE dbo.JobDependencies (
-    JobId UNIQUEIDENTIFIER NOT NULL REFERENCES dbo.Jobs(Id) ON DELETE CASCADE,
-    PrerequisiteJobId UNIQUEIDENTIFIER NOT NULL REFERENCES dbo.Jobs(Id),
+    JobId UNIQUEIDENTIFIER NOT NULL REFERENCES dbo.Jobs(Id) ON DELETE NO ACTION,
+    PrerequisiteJobId UNIQUEIDENTIFIER NOT NULL REFERENCES dbo.Jobs(Id) ON DELETE NO ACTION,
     CONSTRAINT PK_JobDependencies PRIMARY KEY (JobId, PrerequisiteJobId),
     CONSTRAINT CK_JobDependencies_NoSelf CHECK (JobId <> PrerequisiteJobId)
 );
