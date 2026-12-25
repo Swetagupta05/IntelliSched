@@ -31,39 +31,42 @@ std::vector<Job> generate_deterministic_workload(std::size_t count, std::uint32_
 }  // namespace
 
 int main() {
-    const std::size_t workload_size = 1000;
+    const std::vector<std::size_t> workload_sizes = {100, 1000, 10000};
     const int repetitions = 5;
-    const auto jobs = generate_deterministic_workload(workload_size, 42u);
     const std::vector<Algorithm> algos = {
         Algorithm::FCFS, Algorithm::SJF, Algorithm::PRIORITY, Algorithm::ROUND_ROBIN, Algorithm::EDF
     };
 
     const Scheduler scheduler;
-    std::cout << "Algorithm,AvgRuntimeMs,AvgWaitTime,AvgTurnaroundTime,Throughput,DeadlineMisses\n";
+    std::cout << "WorkloadSize,Algorithm,AvgRuntimeMs,AvgWaitTime,AvgTurnaroundTime,Throughput,DeadlineMisses\n";
 
-    for (Algorithm algo : algos) {
-        double total_ms = 0.0;
-        SchedulingMetrics last_metrics{};
-        for (int r = 0; r < repetitions; ++r) {
-            ScheduleRequest req;
-            req.algorithm = algo;
-            req.time_quantum = 10;
-            req.jobs = jobs;
+    for (std::size_t workload_size : workload_sizes) {
+        const auto jobs = generate_deterministic_workload(workload_size, 42u);
+        for (Algorithm algo : algos) {
+            double total_ms = 0.0;
+            SchedulingMetrics last_metrics{};
+            for (int r = 0; r < repetitions; ++r) {
+                ScheduleRequest req;
+                req.algorithm = algo;
+                req.time_quantum = 10;
+                req.jobs = jobs;
 
-            const auto start = std::chrono::steady_clock::now();
-            const auto res = scheduler.execute(req);
-            const auto end = std::chrono::steady_clock::now();
+                const auto start = std::chrono::steady_clock::now();
+                const auto res = scheduler.execute(req);
+                const auto end = std::chrono::steady_clock::now();
 
-            total_ms += std::chrono::duration<double, std::milli>(end - start).count();
-            last_metrics = res.metrics;
+                total_ms += std::chrono::duration<double, std::milli>(end - start).count();
+                last_metrics = res.metrics;
+            }
+
+            std::cout << workload_size << ","
+                      << to_string(algo) << ","
+                      << std::fixed << std::setprecision(3) << (total_ms / repetitions) << ","
+                      << last_metrics.average_waiting_time << ","
+                      << last_metrics.average_turnaround_time << ","
+                      << last_metrics.throughput << ","
+                      << last_metrics.deadline_misses << "\n";
         }
-
-        std::cout << to_string(algo) << ","
-                  << std::fixed << std::setprecision(3) << (total_ms / repetitions) << ","
-                  << last_metrics.average_waiting_time << ","
-                  << last_metrics.average_turnaround_time << ","
-                  << last_metrics.throughput << ","
-                  << last_metrics.deadline_misses << "\n";
     }
     return 0;
 }

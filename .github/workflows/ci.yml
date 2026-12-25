@@ -22,14 +22,33 @@ jobs:
         run: ./engine/build/intellisched_benchmarks
 
   dotnet-backend:
-    name: ASP.NET Core Backend
+    name: ASP.NET Core Backend & SQL Server Schema
     runs-on: ubuntu-latest
+    services:
+      sqlserver:
+        image: mcr.microsoft.com/mssql/server:2022-latest
+        env:
+          ACCEPT_EULA: "Y"
+          MSSQL_SA_PASSWORD: "CI_Strong!Passw0rd_123"
+        ports:
+          - 1433:1433
+        options: >-
+          --health-cmd "/opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -P CI_Strong!Passw0rd_123 -C -Q 'SELECT 1'"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 10
     steps:
       - uses: actions/checkout@v4
       - name: Setup .NET 8
         uses: actions/setup-dotnet@v4
         with:
           dotnet-version: '8.0.x'
+      - name: Verify SQL Server Schema & Seed Scripts
+        run: |
+          docker exec $(docker ps -qf "ancestor=mcr.microsoft.com/mssql/server:2022-latest") /opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -P "CI_Strong!Passw0rd_123" -C -Q "CREATE DATABASE IntelliSchedDb;"
+          docker exec -i $(docker ps -qf "ancestor=mcr.microsoft.com/mssql/server:2022-latest") /opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -P "CI_Strong!Passw0rd_123" -d IntelliSchedDb -C < database/migrations/001_InitialSchema.sql
+          docker exec -i $(docker ps -qf "ancestor=mcr.microsoft.com/mssql/server:2022-latest") /opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -P "CI_Strong!Passw0rd_123" -d IntelliSchedDb -C < database/scripts/002_AnalyticsViewsAndProcs.sql
+          docker exec -i $(docker ps -qf "ancestor=mcr.microsoft.com/mssql/server:2022-latest") /opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -P "CI_Strong!Passw0rd_123" -d IntelliSchedDb -C < database/scripts/003_SeedData.sql
       - name: Restore Dependencies
         run: dotnet restore backend/IntelliSched.sln
       - name: Build Solution
