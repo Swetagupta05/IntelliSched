@@ -147,7 +147,22 @@ public sealed class CrossLanguageAndSqlIntegrationTests
         var reservation = new ResourceReservation(resource.Id, schedule.Id, job.Id, 0, 5);
         await ado.PublishWithReservationsAsync(schedule, new[] { reservation });
 
+        // Competing schedule attempting to reserve overlapping window on the same resource must fail
+        var competingJob = new Job("CI-Job-2", null, 0, 4, 1, 20, false, 2, user.Id);
+        db.Jobs.Add(competingJob);
+        var competingSchedule = new Schedule("CI-Schedule-2", SchedulingAlgorithm.Fcfs, 4, user.Id);
+        competingSchedule.PopulateItems(
+            new[] { new ScheduleItem(competingSchedule.Id, competingJob.Id, resource.Id, 2, 6, 2, 6, 2, false) },
+            2, 6, 2, 6, 0.2, 0, 100.0);
+        db.Schedules.Add(competingSchedule);
+        await db.SaveChangesAsync();
+
+        competingSchedule.Publish(user.Id);
+        var conflictingRes = new ResourceReservation(resource.Id, competingSchedule.Id, competingJob.Id, 2, 6);
+        await Assert.ThrowsAsync<ConcurrencyConflictException>(() =>
+            ado.PublishWithReservationsAsync(competingSchedule, new[] { conflictingRes }));
+
         var snapshot = await ado.GetSystemAnalyticsAsync();
-        Assert.True(snapshot.TotalJobs >= 1);
+        Assert.True(snapshot.TotalJobs >= 2);
     }
 }

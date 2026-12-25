@@ -12,6 +12,10 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Print Toolchain Versions
+        run: |
+          cmake --version
+          g++ --version
       - name: Configure CMake
         run: cmake -S engine -B engine/build -DCMAKE_BUILD_TYPE=Release
       - name: Build Engine, Tests & Benchmarks
@@ -56,10 +60,16 @@ jobs:
         uses: actions/setup-dotnet@v4
         with:
           dotnet-version: '8.0.x'
+      - name: Print .NET Info
+        run: dotnet --info
       - name: Initialize & Verify SQL Server Schema
         run: |
           set -e
-          SQLCMD="docker run --rm -i --network host --entrypoint /opt/mssql-tools18/bin/sqlcmd mcr.microsoft.com/mssql/server:2022-latest -S localhost,1433 -U sa -P CI_Strong!Passw0rd_123 -C"
+          SQLCMD="docker run --rm -i --network host --entrypoint /opt/mssql-tools18/bin/sqlcmd mcr.microsoft.com/mssql/server:2022-latest -S localhost,1433 -U sa -P CI_Strong!Passw0rd_123 -C -b"
+          for i in {1..30}; do
+            if $SQLCMD -Q "SELECT 1" >/dev/null 2>&1; then break; fi
+            sleep 2
+          done
           $SQLCMD -Q "CREATE DATABASE IntelliSchedDb;"
           $SQLCMD -d IntelliSchedDb < database/migrations/001_InitialSchema.sql
           $SQLCMD -d IntelliSchedDb < database/scripts/002_AnalyticsViewsAndProcs.sql
