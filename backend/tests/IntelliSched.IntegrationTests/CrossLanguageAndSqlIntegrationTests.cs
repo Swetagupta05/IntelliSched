@@ -4,6 +4,7 @@ using IntelliSched.Domain.Exceptions;
 using IntelliSched.Domain.Interfaces;
 using IntelliSched.Infrastructure.EngineClient;
 using IntelliSched.Infrastructure.Persistence;
+using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Options;
@@ -116,6 +117,53 @@ public sealed class CrossLanguageAndSqlIntegrationTests
         var connStr = Environment.GetEnvironmentVariable("INTELLISCHED_TEST_CONNECTION");
         if (string.IsNullOrWhiteSpace(connStr))
             return;
+
+        // Wait for SQL Server readiness and execute DDL, Views, and Seed scripts
+        var masterBuilder = new SqlConnectionStringBuilder(connStr) { InitialCatalog = "master" };
+        for (int attempt = 0; attempt < 30; attempt++)
+        {
+            try
+            {
+                await using var probe = new SqlConnection(masterBuilder.ConnectionString);
+                await probe.OpenAsync();
+                await using var createDb = new SqlCommand("IF DB_ID('IntelliSchedDb') IS NULL CREATE DATABASE IntelliSchedDb;", probe);
+                await createDb.ExecuteNonQueryAsync();
+                break;
+            }
+            catch when (attempt < 29)
+            {
+                await Task.Delay(2000);
+            }
+        }
+
+        var repoRoot = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "../../../../.."));
+        var sqlScripts = new[]
+        {
+            Path.Combine(repoRoot, "database/migrations/001_InitialSchema.sql"),
+            Path.Combine(repoRoot, "database/scripts/002_AnalyticsViewsAndProcs.sql"),
+            Path.Combine(repoRoot, "database/scripts/003_SeedData.sql")
+        };
+
+        await using (var sqlConn = new SqlConnection(connStr))
+        {
+            await sqlConn.OpenAsync();
+            foreach (var scriptPath in sqlScripts)
+            {
+                var sqlText = await File.ReadAllTextAsync(scriptPath);
+                var batches = sqlText.Split(new[] { "\r\nGO", "\nGO" }, StringSplitOptions.RemoveEmptyEntries);
+                foreach (var batch in batches)
+                {
+                    var trimmed = batch.Trim();
+                    if (string.IsNullOrWhiteSpace(trimmed)) continue;
+                    await using var cmd = new SqlCommand(trimmed, sqlConn);
+                    await cmd.ExecuteNonQueryAsync();
+                }
+            }
+
+            await using var tableCheck = new SqlCommand("SELECT COUNT(*) FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_TYPE = 'BASE TABLE';", sqlConn);
+            var tableCount = Convert.ToInt32(await tableCheck.ExecuteScalarAsync());
+            Assert.Equal(13, tableCount);
+        }
 
         var options = new DbContextOptionsBuilder<IntelliSchedDbContext>()
             .UseSqlServer(connStr)
