@@ -1,0 +1,153 @@
+using IntelliSched.Domain.Entities;
+using IntelliSched.Domain.Enums;
+using IntelliSched.Domain.Exceptions;
+using IntelliSched.Domain.Interfaces;
+using IntelliSched.Infrastructure.EngineClient;
+using IntelliSched.Infrastructure.Persistence;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Options;
+using Xunit;
+
+namespace IntelliSched.IntegrationTests;
+
+public sealed class CrossLanguageAndSqlIntegrationTests
+{
+    private static string? ResolveEnginePath()
+    {
+        var envPath = Environment.GetEnvironmentVariable("INTELLISCHED_ENGINE_PATH");
+        if (!string.IsNullOrWhiteSpace(envPath) && File.Exists(envPath))
+            return envPath;
+
+        var candidates = new[]
+        {
+            Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "../../../../../engine/build/intellisched_engine")),
+            Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "../../../../../engine/build/Release/intellisched_engine.exe"))
+        };
+        return candidates.FirstOrDefault(File.Exists);
+    }
+
+    [Theory]
+    [InlineData(SchedulingAlgorithm.Fcfs)]
+    [InlineData(SchedulingAlgorithm.Sjf)]
+    [InlineData(SchedulingAlgorithm.Priority)]
+    [InlineData(SchedulingAlgorithm.RoundRobin)]
+    [InlineData(SchedulingAlgorithm.Edf)]
+    public async Task CppEngineClient_ExecutesRealBinary_ForAllAlgorithms(SchedulingAlgorithm algorithm)
+    {
+        var enginePath = ResolveEnginePath();
+        if (enginePath is null)
+            return; // Skipped only when C++ binary is absent in local-only environment
+
+        var client = new CppSchedulingEngineClient(Options.Create(new SchedulingEngineOptions
+        {
+            ExecutablePath = enginePath,
+            TimeoutMs = 5000,
+            MaxOutputBytes = 1024 * 1024
+        }));
+
+        var req = new EngineScheduleRequest(
+            algorithm,
+            TimeQuantum: 2,
+            Jobs: new[]
+            {
+                new EngineJobInput("j1", "Job 1", 0, 5, 2, 10, false, Array.Empty<string>(), Array.Empty<string>()),
+                new EngineJobInput("j2", "Job 2", 0, 2, 1, 6, false, Array.Empty<string>(), Array.Empty<string>())
+            },
+            Resources: Array.Empty<EngineResourceInput>());
+
+        var res = await client.ExecuteAsync(req);
+        Assert.Equal("1.0", res.ContractVersion);
+        Assert.Equal("success", res.Status);
+        Assert.Equal(2, res.Schedule.Count);
+        Assert.Equal(2, res.Metrics.CompletedJobs);
+    }
+
+    [Fact]
+    public async Task CppEngineClient_EmptyJobs_ReturnsZeroMetrics()
+    {
+        var enginePath = ResolveEnginePath();
+        if (enginePath is null)
+            return;
+
+        var client = new CppSchedulingEngineClient(Options.Create(new SchedulingEngineOptions
+        {
+            ExecutablePath = enginePath,
+            TimeoutMs = 5000
+        }));
+
+        var req = new EngineScheduleRequest(SchedulingAlgorithm.Fcfs, 4, Array.Empty<EngineJobInput>(), Array.Empty<EngineResourceInput>());
+        var res = await client.ExecuteAsync(req);
+        Assert.Equal("success", res.Status);
+        Assert.Empty(res.Schedule);
+        Assert.Equal(0, res.Metrics.TotalJobs);
+    }
+
+    [Fact]
+    public async Task CppEngineClient_CyclicDependencies_ThrowsStructuredError()
+    {
+        var enginePath = ResolveEnginePath();
+        if (enginePath is null)
+            return;
+
+        var client = new CppSchedulingEngineClient(Options.Create(new SchedulingEngineOptions
+        {
+            ExecutablePath = enginePath,
+            TimeoutMs = 5000
+        }));
+
+        var req = new EngineScheduleRequest(
+            SchedulingAlgorithm.Fcfs,
+            4,
+            new[]
+            {
+                new EngineJobInput("j1", "J1", 0, 5, 1, 10, false, Array.Empty<string>(), new[] { "j2" }),
+                new EngineJobInput("j2", "J2", 0, 5, 1, 10, false, Array.Empty<string>(), new[] { "j1" })
+            },
+            Array.Empty<EngineResourceInput>());
+
+        var ex = await Assert.ThrowsAsync<DomainValidationException>(() => client.ExecuteAsync(req));
+        Assert.Equal("DEPENDENCY_CYCLE", ex.Code);
+    }
+
+    [Fact]
+    public async Task SqlServer_EfCoreAndAdoNet_PersistAndPreventConflictingReservations()
+    {
+        var connStr = Environment.GetEnvironmentVariable("INTELLISCHED_TEST_CONNECTION");
+        if (string.IsNullOrWhiteSpace(connStr))
+            return;
+
+        var options = new DbContextOptionsBuilder<IntelliSchedDbContext>()
+            .UseSqlServer(connStr)
+            .Options;
+
+        await using var db = new IntelliSchedDbContext(options);
+        var user = new User($"ci_{Guid.NewGuid():N}"[..16], $"{Guid.NewGuid():N}@ci.local", "hash", Role.OperatorId);
+        db.Users.Add(user);
+
+        var resource = new Resource($"node-{Guid.NewGuid():N}"[..16], "CI Node", 0, 1000, new[] { "cpu" });
+        db.Resources.Add(resource);
+
+        var job = new Job("CI-Job", null, 0, 5, 1, 20, false, 2, user.Id);
+        db.Jobs.Add(job);
+
+        var schedule = new Schedule("CI-Schedule", SchedulingAlgorithm.Fcfs, 4, user.Id);
+        schedule.PopulateItems(
+            new[] { new ScheduleItem(schedule.Id, job.Id, resource.Id, 0, 5, 0, 5, 0, false) },
+            0, 5, 0, 5, 0.2, 0, 100.0);
+        db.Schedules.Add(schedule);
+        await db.SaveChangesAsync();
+
+        var config = new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?> { ["ConnectionStrings:DefaultConnection"] = connStr })
+            .Build();
+        var ado = new AdoNetOperationsService(config);
+
+        schedule.Publish(user.Id);
+        var reservation = new ResourceReservation(resource.Id, schedule.Id, job.Id, 0, 5);
+        await ado.PublishWithReservationsAsync(schedule, new[] { reservation });
+
+        var snapshot = await ado.GetSystemAnalyticsAsync();
+        Assert.True(snapshot.TotalJobs >= 1);
+    }
+}

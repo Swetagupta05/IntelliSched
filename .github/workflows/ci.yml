@@ -15,14 +15,20 @@ jobs:
       - name: Configure CMake
         run: cmake -S engine -B engine/build -DCMAKE_BUILD_TYPE=Release
       - name: Build Engine, Tests & Benchmarks
-        run: cmake --build engine/build -j
+        run: cmake --build engine/build --parallel
       - name: Run GoogleTest Suite
         run: ctest --test-dir engine/build --output-on-failure
       - name: Run Deterministic Benchmark
         run: ./engine/build/intellisched_benchmarks
+      - name: Upload C++ Engine Binary
+        uses: actions/upload-artifact@v4
+        with:
+          name: intellisched-engine-linux
+          path: engine/build/intellisched_engine
 
   dotnet-backend:
-    name: ASP.NET Core Backend & SQL Server Schema
+    name: ASP.NET Core, SQL Server & Cross-Language Integration
+    needs: [cpp-engine]
     runs-on: ubuntu-latest
     services:
       sqlserver:
@@ -39,22 +45,35 @@ jobs:
           --health-retries 10
     steps:
       - uses: actions/checkout@v4
+      - name: Download C++ Engine Binary
+        uses: actions/download-artifact@v4
+        with:
+          name: intellisched-engine-linux
+          path: engine/build
+      - name: Make Engine Executable
+        run: chmod +x engine/build/intellisched_engine
       - name: Setup .NET 8
         uses: actions/setup-dotnet@v4
         with:
           dotnet-version: '8.0.x'
-      - name: Verify SQL Server Schema & Seed Scripts
+      - name: Initialize & Verify SQL Server Schema
         run: |
-          docker exec $(docker ps -qf "ancestor=mcr.microsoft.com/mssql/server:2022-latest") /opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -P "CI_Strong!Passw0rd_123" -C -Q "CREATE DATABASE IntelliSchedDb;"
-          docker exec -i $(docker ps -qf "ancestor=mcr.microsoft.com/mssql/server:2022-latest") /opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -P "CI_Strong!Passw0rd_123" -d IntelliSchedDb -C < database/migrations/001_InitialSchema.sql
-          docker exec -i $(docker ps -qf "ancestor=mcr.microsoft.com/mssql/server:2022-latest") /opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -P "CI_Strong!Passw0rd_123" -d IntelliSchedDb -C < database/scripts/002_AnalyticsViewsAndProcs.sql
-          docker exec -i $(docker ps -qf "ancestor=mcr.microsoft.com/mssql/server:2022-latest") /opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -P "CI_Strong!Passw0rd_123" -d IntelliSchedDb -C < database/scripts/003_SeedData.sql
+          set -e
+          SQLCMD="docker run --rm -i --network host --entrypoint /opt/mssql-tools18/bin/sqlcmd mcr.microsoft.com/mssql/server:2022-latest -S localhost,1433 -U sa -P CI_Strong!Passw0rd_123 -C"
+          $SQLCMD -Q "CREATE DATABASE IntelliSchedDb;"
+          $SQLCMD -d IntelliSchedDb < database/migrations/001_InitialSchema.sql
+          $SQLCMD -d IntelliSchedDb < database/scripts/002_AnalyticsViewsAndProcs.sql
+          $SQLCMD -d IntelliSchedDb < database/scripts/003_SeedData.sql
+          $SQLCMD -d IntelliSchedDb -Q "SELECT COUNT(*) AS TableCount FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_TYPE = 'BASE TABLE';"
       - name: Restore Dependencies
         run: dotnet restore backend/IntelliSched.sln
       - name: Build Solution
-        run: dotnet build backend/IntelliSched.sln --no-restore -c Release
-      - name: Run Unit & Integration Tests
-        run: dotnet test backend/IntelliSched.sln --no-build -c Release
+        run: dotnet build backend/IntelliSched.sln --no-restore --configuration Release
+      - name: Run Unit & Cross-Language + SQL Integration Tests
+        env:
+          INTELLISCHED_ENGINE_PATH: ${{ github.workspace }}/engine/build/intellisched_engine
+          INTELLISCHED_TEST_CONNECTION: "Server=localhost,1433;Database=IntelliSchedDb;User Id=sa;Password=CI_Strong!Passw0rd_123;TrustServerCertificate=True;"
+        run: dotnet test backend/IntelliSched.sln --no-build --configuration Release --verbosity normal
 
   react-frontend:
     name: React Frontend

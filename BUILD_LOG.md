@@ -61,3 +61,9 @@
 - Expanded `frontend/src/App.test.jsx` to 7 passing Vitest tests (`npm test` 7/7 passed, `npm run build` succeeded in 13.15s).
 - Authored `PHASE_3_SOURCE_AUDIT.md`, `PHASE_3_ENVIRONMENT.md`, `PHASE_3_CPP_VERIFICATION.md`, `PHASE_3_DOTNET_VERIFICATION.md`, `PHASE_3_SQL_VERIFICATION.md`, `PHASE_3_CROSS_LANGUAGE_INTEGRATION.md`, `PHASE_3_END_TO_END_TESTING.md`, and `PHASE_3_BENCHMARK_REPORT.md`.
 
+### Phase 4 — CI/CD Audit, Cross-Language Integration Tests & Release Prep (2026-12-25)
+- Audited `.github/workflows/ci.yml`: replaced fragile `docker ps -qf` lookup with `localhost,1433` `sqlcmd` container invocation + `set -e`; wired `cpp-engine` binary artifact upload/download into `dotnet-backend` (`needs: [cpp-engine]`).
+- Added `backend/tests/IntelliSched.IntegrationTests/CrossLanguageAndSqlIntegrationTests.cs` for real C++ binary execution (all 5 algorithms, empty input, cycle error) and real SQL Server EF Core + ADO.NET verification.
+- Authored `docs/PHASE_4_CI_VERIFICATION.md`.
+- GitHub push/CI trigger blocked: no `git remote` configured and no stored GitHub credentials (`gh` not installed).
+
