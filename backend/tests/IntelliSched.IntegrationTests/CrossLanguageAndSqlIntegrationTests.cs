@@ -136,7 +136,12 @@ public sealed class CrossLanguageAndSqlIntegrationTests
             }
         }
 
-        var repoRoot = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "../../../../.."));
+        var dir = new DirectoryInfo(AppContext.BaseDirectory);
+        while (dir is not null && !Directory.Exists(Path.Combine(dir.FullName, "database")))
+        {
+            dir = dir.Parent;
+        }
+        var repoRoot = dir?.FullName ?? throw new DirectoryNotFoundException("Could not locate repository root containing 'database' directory.");
         var sqlScripts = new[]
         {
             Path.Combine(repoRoot, "database/migrations/001_InitialSchema.sql"),
